@@ -1,0 +1,119 @@
+# Agenda 360 — Sistema Integral de Gestión Multiclínica
+### Emiliano Godoy Valenzuela · 23210591 · ITT · Enero-Junio 2026
+
+---
+
+## Requisitos
+
+| Herramienta | Versión mínima |
+|---|---|
+| Visual Studio | 2019 o superior |
+| .NET Framework | 4.8 |
+| NuGet: Microsoft.Data.Sqlite | 8.0.0 |
+
+---
+
+## Abrir el proyecto
+
+1. Abre **Visual Studio**
+2. *Archivo → Abrir → Proyecto o solución* → selecciona `Agenda360.csproj`
+3. Visual Studio restaurará los paquetes NuGet automáticamente
+4. Presiona **F5** (Debug) o **Ctrl+F5** (sin depurador)
+
+> La base de datos `agenda360.db` se crea automáticamente en la carpeta `bin\Debug\`
+> la primera vez que se ejecuta la aplicación.
+
+---
+
+## Configurar correo electrónico (SMTP)
+
+En la aplicación: **⚙️ Configuración** → sección *Correo Electrónico (SMTP)*
+
+| Campo | Descripción | Ejemplo Gmail |
+|---|---|---|
+| Servidor SMTP | Host del proveedor de correo | `smtp.gmail.com` |
+| Puerto | Puerto SMTP | `587` |
+| Usuario | Tu dirección de correo | `tuclínica@gmail.com` |
+| Contraseña | Contraseña o **App Password** | (ver nota) |
+| SSL/TLS | Activado | ✅ |
+| Remitente | Correo que aparece como remitente | `tuclínica@gmail.com` |
+
+> **Gmail:** Para usar Gmail debes generar una **Contraseña de aplicación** en
+> *Cuenta de Google → Seguridad → Verificación en dos pasos → Contraseñas de aplicaciones*.
+> No uses tu contraseña de inicio de sesión directamente.
+
+---
+
+## Configurar WhatsApp (Twilio)
+
+En la aplicación: **⚙️ Configuración** → sección *WhatsApp — Twilio REST API*
+
+### Pasos en Twilio:
+
+1. Crea una cuenta en [twilio.com](https://www.twilio.com)
+2. En la consola copia tu **Account SID** y **Auth Token**
+3. Activa el **Sandbox de WhatsApp**:
+   - Ve a *Messaging → Try it out → Send a WhatsApp message*
+   - Configura el sandbox siguiendo las instrucciones
+4. El número **From** del sandbox es: `whatsapp:+14155238886` (número por defecto de pruebas)
+
+| Campo en la app | Valor |
+|---|---|
+| Account SID | `ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` |
+| Auth Token | `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` |
+| From (WhatsApp) | `whatsapp:+14155238886` |
+
+> Los números de pacientes deben incluir código de país: `+526641234567`
+
+---
+
+## Estructura del proyecto
+
+```
+Agenda360/
+├── Program.cs                          ← Punto de entrada
+├── Agenda360.csproj                    ← Proyecto .NET Framework 4.8
+├── Properties/
+│   └── AssemblyInfo.cs
+├── Models/
+│   ├── Cita.cs                         ← Modelo de datos de cita
+│   ├── Consultorio.cs                  ← Modelo de datos de consultorio
+│   └── ConfiguracionNotificaciones.cs  ← Modelo de configuración
+├── Data/
+│   └── DatabaseHelper.cs               ← Acceso a SQLite (CRUD completo)
+├── Services/
+│   └── NotificacionService.cs          ← Envío de Email + WhatsApp (Twilio)
+└── Forms/
+    ├── Form1.cs / .Designer.cs         ← Dashboard principal
+    ├── FormCita.cs / .Designer.cs      ← Agregar / Editar cita
+    ├── FormConsultorios.cs / .Designer.cs ← CRUD de consultorios
+    └── FormConfiguracion.cs / .Designer.cs ← Configuración Email + Twilio
+```
+
+---
+
+## Funcionalidades principales
+
+- **Dashboard central** con DataGridView de todas las citas del día
+- **Calendario dinámico** — al seleccionar una fecha, la tabla se actualiza
+- **Pestañas por consultorio** — filtra instantáneamente por especialidad
+- **Código de colores** — cada consultorio tiene su propio color en la tabla
+- **Estados de cita**: Pendiente → En Espera → Atendido
+- **Alertas automáticas** — Timer que dispara aviso 15 minutos antes de cada cita
+- **Correo electrónico** — envío manual (botón) y automático (Timer) con HTML personalizado
+- **WhatsApp vía Twilio** — envío manual y automático con mensaje formateado
+- **Gestión de consultorios** — CRUD con selector de color
+- **Búsqueda** de pacientes en tiempo real
+
+---
+
+## Base de datos
+
+Tablas SQLite generadas automáticamente:
+
+```sql
+Consultorios (Id, Nombre, ColorHex)
+Citas (Id, NombrePaciente, TelefonoPaciente, EmailPaciente,
+       ConsultorioId, FechaHora, Estado, Notas)
+Configuracion (Clave, Valor)   -- almacena SMTP y Twilio
+```

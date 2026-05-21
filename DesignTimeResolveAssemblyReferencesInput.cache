@@ -1,0 +1,144 @@
+#pragma warning disable IDE1006, IDE0044, IDE0017, CS0169
+using System;
+using System.Windows.Forms;
+using Agenda360.Data;
+using Agenda360.Models;
+
+namespace Agenda360.Forms
+{
+    public partial class FormCita : Form
+    {
+        private Cita _citaExistente;
+        private bool _modoEdicion;
+
+        // Modo agregar
+        public FormCita() : this(DateTime.Today) { }
+
+        public FormCita(DateTime fechaInicial)
+        {
+            InitializeComponent();
+            _modoEdicion   = false;
+            this.Text      = "Nueva Cita";
+            CargarConsultorios();
+            // Bloquear fechas anteriores a hoy
+            dtpFecha.MinDate = DateTime.Today;
+            dtpFecha.Value   = fechaInicial.Date < DateTime.Today
+                ? DateTime.Today
+                : fechaInicial.Date;
+        }
+
+        // Modo editar
+        public FormCita(Cita cita)
+        {
+            InitializeComponent();
+            _modoEdicion   = true;
+            _citaExistente = cita;
+            this.Text      = "Editar Cita";
+            CargarConsultorios();
+            // En edición permitir fechas pasadas.
+            // DateTimePicker no acepta fechas anteriores a 01/01/1753,
+            // por eso NO se debe usar DateTime.MinValue.
+            dtpFecha.MinDate = DateTimePicker.MinimumDateTime;
+            CargarDatos();
+        }
+
+        private void CargarConsultorios()
+        {
+            var cons = DatabaseHelper.ObtenerConsultorios();
+            cmbConsultorio.Items.Clear();
+            foreach (var c in cons)
+                cmbConsultorio.Items.Add(c);
+            if (cmbConsultorio.Items.Count > 0)
+                cmbConsultorio.SelectedIndex = 0;
+        }
+
+        private void CargarDatos()
+        {
+            txtNombre.Text    = _citaExistente.Nombre    ?? "";
+            txtApellidos.Text = _citaExistente.Apellidos ?? "";
+            txtTelefono.Text  = _citaExistente.TelefonoPaciente;
+            txtEmail.Text     = _citaExistente.EmailPaciente;
+            DateTime fechaCita = _citaExistente.FechaHora.Date;
+
+            // Evita excepción si por algún dato viejo la fecha queda fuera
+            // del rango permitido por DateTimePicker.
+            if (fechaCita < dtpFecha.MinDate)
+                fechaCita = dtpFecha.MinDate;
+            if (fechaCita > dtpFecha.MaxDate)
+                fechaCita = dtpFecha.MaxDate;
+
+            dtpFecha.Value    = fechaCita;
+            dtpHora.Value     = _citaExistente.FechaHora;
+            txtNotas.Text     = _citaExistente.Notas;
+
+            foreach (Consultorio c in cmbConsultorio.Items)
+            {
+                if (c.Id == _citaExistente.ConsultorioId)
+                {
+                    cmbConsultorio.SelectedItem = c;
+                    break;
+                }
+            }
+
+            int estadoIdx = cmbEstado.FindStringExact(_citaExistente.Estado);
+            if (estadoIdx >= 0) cmbEstado.SelectedIndex = estadoIdx;
+        }
+
+        private void btnGuardar_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(txtNombre.Text))
+            {
+                MessageBox.Show("El nombre del paciente es obligatorio.", "Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtNombre.Focus();
+                return;
+            }
+
+            // Validar fecha (no permitir pasadas en modo agregar)
+            if (!_modoEdicion && dtpFecha.Value.Date < DateTime.Today)
+            {
+                MessageBox.Show("No se pueden registrar citas en fechas anteriores a hoy.",
+                    "Agenda 360", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var fechaHora = dtpFecha.Value.Date
+                            .AddHours(dtpHora.Value.Hour)
+                            .AddMinutes(dtpHora.Value.Minute);
+
+            var cons = cmbConsultorio.SelectedItem as Consultorio;
+
+            var cita = new Cita
+            {
+                Nombre           = txtNombre.Text.Trim(),
+                Apellidos        = txtApellidos.Text.Trim(),
+                TelefonoPaciente = txtTelefono.Text.Trim(),
+                EmailPaciente    = txtEmail.Text.Trim(),
+                ConsultorioId    = cons?.Id ?? 0,
+                ConsultorioNombre= cons?.Nombre ?? "",
+                FechaHora        = fechaHora,
+                Estado           = cmbEstado.SelectedItem?.ToString() ?? "Pendiente",
+                Notas            = txtNotas.Text.Trim()
+            };
+
+            if (_modoEdicion)
+            {
+                cita.Id = _citaExistente.Id;
+                DatabaseHelper.EditarCita(cita);
+            }
+            else
+            {
+                DatabaseHelper.AgregarCita(cita);
+            }
+
+            this.DialogResult = DialogResult.OK;
+            this.Close();
+        }
+
+        private void btnCancelar_Click(object sender, EventArgs e)
+        {
+            this.DialogResult = DialogResult.Cancel;
+            this.Close();
+        }
+    }
+}

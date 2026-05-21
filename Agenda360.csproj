@@ -1,0 +1,198 @@
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Net.Mail;
+using System.Text;
+using System.Threading.Tasks;
+using Agenda360.Models;
+
+namespace Agenda360.Services
+{
+    /// <summary>
+    /// Servicio de notificaciones: correo SMTP y WhatsApp vía Twilio REST API.
+    /// </summary>
+    public static class NotificacionService
+    {
+        // ─────────────────────────────────────────────
+        //  CORREO ELECTRÓNICO
+        // ─────────────────────────────────────────────
+
+        /// <summary>
+        /// Envía un correo al paciente con los detalles de su cita.
+        /// </summary>
+        public static void EnviarEmail(Cita cita, ConfiguracionNotificaciones cfg)
+        {
+            if (string.IsNullOrWhiteSpace(cita.EmailPaciente))
+                throw new InvalidOperationException("El paciente no tiene correo registrado.");
+
+            if (string.IsNullOrWhiteSpace(cfg.SmtpHost) ||
+                string.IsNullOrWhiteSpace(cfg.SmtpUser) ||
+                string.IsNullOrWhiteSpace(cfg.SmtpPassword))
+                throw new InvalidOperationException(
+                    "Configura los datos SMTP en Configuración → Notificaciones.");
+
+            string tiempoTexto = ObtenerTiempoTexto(cita.FechaHora);
+
+            string cuerpo = ConstruirCuerpoEmail(cita, tiempoTexto, cfg.NombreClinica);
+
+            using (var client = new SmtpClient(cfg.SmtpHost, cfg.SmtpPort))
+            {
+                client.EnableSsl   = cfg.SmtpSsl;
+                client.Credentials = new NetworkCredential(cfg.SmtpUser, cfg.SmtpPassword);
+                client.Timeout     = 15000;
+
+                var remitente = !string.IsNullOrWhiteSpace(cfg.EmailRemitente)
+                    ? cfg.EmailRemitente
+                    : cfg.SmtpUser;
+
+                var mensaje = new MailMessage(remitente, cita.EmailPaciente)
+                {
+                    Subject    = $"⏰ Recordatorio de cita — {cfg.NombreClinica}",
+                    Body       = cuerpo,
+                    IsBodyHtml = true,
+                    BodyEncoding = Encoding.UTF8
+                };
+
+                client.Send(mensaje);
+            }
+        }
+
+        private static string ConstruirCuerpoEmail(Cita cita, string tiempoTexto, string clinica)
+        {
+            return $@"
+<!DOCTYPE html>
+<html>
+<head><meta charset='utf-8'></head>
+<body style='font-family:Segoe UI,Arial,sans-serif;background:#f5f2ee;margin:0;padding:20px;'>
+  <div style='max-width:520px;margin:auto;background:#ffffff;border-radius:8px;
+              overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.1);'>
+    <div style='background:#4C6E9B;padding:24px 28px;'>
+      <h1 style='color:#fff;margin:0;font-size:20px;'>⏰ Recordatorio de Cita</h1>
+      <p  style='color:#d0ddf0;margin:4px 0 0;font-size:13px;'>{clinica}</p>
+    </div>
+    <div style='padding:28px;'>
+      <p style='font-size:15px;color:#3c3732;'>
+        Estimado/a <strong>{cita.NombrePaciente}</strong>,<br><br>
+        Le recordamos que tiene una cita programada <strong style='color:#4C6E9B;'>{tiempoTexto}</strong>.
+      </p>
+      <table style='width:100%;border-collapse:collapse;margin-top:16px;'>
+        <tr style='background:#f0ede9;'>
+          <td style='padding:10px 14px;color:#6b6560;font-size:13px;width:40%;'>📋 Consultorio</td>
+          <td style='padding:10px 14px;color:#3c3732;font-size:14px;font-weight:600;'>{cita.ConsultorioNombre}</td>
+        </tr>
+        <tr>
+          <td style='padding:10px 14px;color:#6b6560;font-size:13px;'>📅 Fecha y hora</td>
+          <td style='padding:10px 14px;color:#3c3732;font-size:14px;font-weight:600;'>
+              {cita.FechaHora:dddd, dd 'de' MMMM 'de' yyyy 'a las' HH:mm}</td>
+        </tr>
+        {(string.IsNullOrWhiteSpace(cita.Notas) ? "" :
+        $@"<tr style='background:#f0ede9;'>
+          <td style='padding:10px 14px;color:#6b6560;font-size:13px;'>📝 Notas</td>
+          <td style='padding:10px 14px;color:#3c3732;font-size:14px;'>{cita.Notas}</td>
+        </tr>")}
+      </table>
+      <p style='margin-top:24px;font-size:13px;color:#888;'>
+        Si necesita cancelar o reagendar, comuníquese con nosotros con anticipación.<br>
+        Este mensaje es generado automáticamente por <strong>{clinica}</strong>.
+      </p>
+    </div>
+    <div style='background:#ebe8e4;padding:12px 28px;text-align:center;'>
+      <p style='margin:0;font-size:12px;color:#999;'>{clinica} · Agenda 360</p>
+    </div>
+  </div>
+</body>
+</html>";
+        }
+
+
+        /// <summary>
+        /// Devuelve un texto legible para indicar cuándo será la cita.
+        /// - Menos de 1 hora: muestra minutos.
+        /// - De 1 a 12 horas: muestra horas.
+        /// - Más de 12 horas: muestra fecha y hora concretas.
+        /// </summary>
+        private static string ObtenerTiempoTexto(DateTime fechaCita)
+        {
+            TimeSpan diferencia = fechaCita - DateTime.Now;
+
+            if (diferencia.TotalMinutes <= 0)
+                return "en este momento";
+
+            if (diferencia.TotalHours < 1)
+            {
+                int minutos = Math.Max(1, (int)Math.Round(diferencia.TotalMinutes));
+                return $"en {minutos} minuto{(minutos == 1 ? "" : "s")}";
+            }
+
+            if (diferencia.TotalHours <= 12)
+            {
+                int horas = Math.Max(1, (int)Math.Round(diferencia.TotalHours));
+                return $"en {horas} hora{(horas == 1 ? "" : "s")}";
+            }
+
+            return $"el día {fechaCita:dddd dd 'de' MMMM 'de' yyyy} a las {fechaCita:HH:mm}";
+        }
+
+        // ─────────────────────────────────────────────
+        //  WHATSAPP VÍA TWILIO REST API
+        // ─────────────────────────────────────────────
+
+        /// <summary>
+        /// Envía un mensaje de WhatsApp al paciente usando la API REST de Twilio.
+        /// El número debe incluir código de país, ej.: +526641234567
+        /// </summary>
+        public static void EnviarWhatsApp(Cita cita, ConfiguracionNotificaciones cfg)
+        {
+            if (string.IsNullOrWhiteSpace(cita.TelefonoPaciente))
+                throw new InvalidOperationException("El paciente no tiene teléfono registrado.");
+
+            if (string.IsNullOrWhiteSpace(cfg.TwilioAccountSid) ||
+                string.IsNullOrWhiteSpace(cfg.TwilioAuthToken)  ||
+                string.IsNullOrWhiteSpace(cfg.TwilioWhatsAppFrom))
+                throw new InvalidOperationException(
+                    "Configura las credenciales de Twilio en Configuración → Notificaciones.");
+
+            string tiempoTexto = ObtenerTiempoTexto(cita.FechaHora);
+
+            // Normalizar número destino (prefijo whatsapp:)
+            string telLimpio = cita.TelefonoPaciente.Trim().Replace(" ", "").Replace("-", "");
+            if (!telLimpio.StartsWith("+")) telLimpio = "+" + telLimpio;
+            string destino = $"whatsapp:{telLimpio}";
+
+            string cuerpo = $"⏰ *Recordatorio de cita — {cfg.NombreClinica}*\n\n" +
+                            $"Hola {cita.NombrePaciente}, le recordamos su cita *{tiempoTexto}*.\n\n" +
+                            $"📋 Consultorio: {cita.ConsultorioNombre}\n" +
+                            $"📅 Fecha y hora: {cita.FechaHora:dd/MM/yyyy HH:mm}\n" +
+                            (string.IsNullOrWhiteSpace(cita.Notas) ? "" : $"📝 Notas: {cita.Notas}\n") +
+                            $"\nPara cancelar o reagendar, comuníquese con nosotros.";
+
+            // Llamada HTTP síncrona (evita async en WinForms sin deadlock)
+            using (var http = new HttpClient())
+            {
+                http.Timeout = TimeSpan.FromSeconds(20);
+
+                string credentials = Convert.ToBase64String(
+                    Encoding.ASCII.GetBytes($"{cfg.TwilioAccountSid}:{cfg.TwilioAuthToken}"));
+                http.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", credentials);
+
+                string url = $"https://api.twilio.com/2010-04-01/Accounts/{cfg.TwilioAccountSid}/Messages.json";
+
+                var body = new System.Collections.Generic.Dictionary<string, string>
+                {
+                    { "From", cfg.TwilioWhatsAppFrom },
+                    { "To",   destino },
+                    { "Body", cuerpo }
+                };
+
+                var content  = new FormUrlEncodedContent(body);
+                var response = http.PostAsync(url, content).GetAwaiter().GetResult();
+                string responseText = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+
+                if (!response.IsSuccessStatusCode)
+                    throw new Exception(
+                        $"Error Twilio ({(int)response.StatusCode}): {responseText}");
+            }
+        }
+    }
+}

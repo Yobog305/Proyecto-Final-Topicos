@@ -1,0 +1,450 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Agenda360.Models;
+using Microsoft.Data.Sqlite;
+
+namespace Agenda360.Data
+{
+    public static class DatabaseHelper
+    {
+        private static readonly string _dbPath =
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "agenda360.db");
+
+        private static string ConnectionString => $"Data Source={_dbPath}";
+
+        // ─────────────────────────────────────────────
+        //  INIT
+        // ─────────────────────────────────────────────
+        public static void InicializarBaseDeDatos()
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+
+                // Tabla Consultorios
+                Exec(conn, @"
+                    CREATE TABLE IF NOT EXISTS Consultorios (
+                        Id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                        Nombre   TEXT NOT NULL,
+                        ColorHex TEXT NOT NULL DEFAULT '#4C6E9B'
+                    );");
+
+                // Tabla Citas (nueva estructura con Nombre y Apellidos separados)
+                Exec(conn, @"
+                    CREATE TABLE IF NOT EXISTS Citas (
+                        Id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                        Nombre           TEXT    NOT NULL DEFAULT '',
+                        Apellidos        TEXT    NOT NULL DEFAULT '',
+                        TelefonoPaciente TEXT,
+                        EmailPaciente    TEXT,
+                        ConsultorioId    INTEGER,
+                        FechaHora        TEXT    NOT NULL,
+                        Estado           TEXT    NOT NULL DEFAULT 'Pendiente',
+                        Notas            TEXT,
+                        FOREIGN KEY (ConsultorioId) REFERENCES Consultorios(Id)
+                    );");
+
+                // Migración: si la tabla tiene columna antigua NombrePaciente, agregar Nombre/Apellidos
+                MigrarColumnasNombre(conn);
+
+                // Tabla Configuracion (clave-valor)
+                Exec(conn, @"
+                    CREATE TABLE IF NOT EXISTS Configuracion (
+                        Clave TEXT PRIMARY KEY,
+                        Valor TEXT
+                    );");
+
+                // Semilla de consultorios por defecto
+                long count = (long)Scalar(conn, "SELECT COUNT(*) FROM Consultorios");
+                if (count == 0)
+                {
+                    var defaults = new[]
+                    {
+                        ("Médico General", "#4C6E9B"),
+                        ("Dental",         "#6E9B6C"),
+                        ("Psicológico",    "#9B6C4C"),
+                        ("Pediatría",      "#7C4C9B"),
+                        ("Nutrición",      "#9B9B4C")
+                    };
+                    foreach (var (nombre, color) in defaults)
+                    {
+                        using (var cmd = new SqliteCommand(
+                            "INSERT INTO Consultorios (Nombre, ColorHex) VALUES (@n, @c)", conn))
+                        {
+                            cmd.Parameters.AddWithValue("@n", nombre);
+                            cmd.Parameters.AddWithValue("@c", color);
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+                }
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        //  MIGRACIÓN — columnas Nombre/Apellidos
+        // ─────────────────────────────────────────────
+        private static void MigrarColumnasNombre(SqliteConnection conn)
+        {
+            // Detectar si existe la columna legada NombrePaciente
+            bool tieneNombrePaciente = false;
+            bool tieneNombre         = false;
+            bool tieneApellidos      = false;
+
+            using (var cmd = new SqliteCommand("PRAGMA table_info(Citas)", conn))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read())
+                {
+                    string col = r.GetString(1);
+                    if (col == "NombrePaciente") tieneNombrePaciente = true;
+                    if (col == "Nombre")         tieneNombre = true;
+                    if (col == "Apellidos")      tieneApellidos = true;
+                }
+            }
+
+            if (tieneNombrePaciente && !tieneNombre)
+            {
+                // Agregar nuevas columnas
+                Exec(conn, "ALTER TABLE Citas ADD COLUMN Nombre    TEXT NOT NULL DEFAULT ''");
+                Exec(conn, "ALTER TABLE Citas ADD COLUMN Apellidos TEXT NOT NULL DEFAULT ''");
+
+                // Migrar datos: poner NombrePaciente en Nombre
+                Exec(conn, "UPDATE Citas SET Nombre = NombrePaciente WHERE Nombre = ''");
+            }
+            else
+            {
+                // Tabla nueva: asegurar columnas existan
+                if (!tieneNombre)
+                    Exec(conn, "ALTER TABLE Citas ADD COLUMN Nombre    TEXT NOT NULL DEFAULT ''");
+                if (!tieneApellidos)
+                    Exec(conn, "ALTER TABLE Citas ADD COLUMN Apellidos TEXT NOT NULL DEFAULT ''");
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        //  CONSULTORIOS
+        // ─────────────────────────────────────────────
+        public static List<Consultorio> ObtenerConsultorios()
+        {
+            var lista = new List<Consultorio>();
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(
+                    "SELECT Id, Nombre, ColorHex FROM Consultorios ORDER BY Nombre", conn))
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        lista.Add(new Consultorio(r.GetInt32(0), r.GetString(1), r.GetString(2)));
+            }
+            return lista;
+        }
+
+        public static void AgregarConsultorio(string nombre, string colorHex)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(
+                    "INSERT INTO Consultorios (Nombre, ColorHex) VALUES (@n, @c)", conn))
+                {
+                    cmd.Parameters.AddWithValue("@n", nombre);
+                    cmd.Parameters.AddWithValue("@c", colorHex);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        public static void EditarConsultorio(int id, string nombre, string colorHex)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(
+                    "UPDATE Consultorios SET Nombre=@n, ColorHex=@c WHERE Id=@id", conn))
+                {
+                    cmd.Parameters.AddWithValue("@n", nombre);
+                    cmd.Parameters.AddWithValue("@c", colorHex);
+                    cmd.Parameters.AddWithValue("@id", id);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        public static void EliminarConsultorio(int id)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(
+                    "DELETE FROM Consultorios WHERE Id=@id", conn))
+                {
+                    cmd.Parameters.AddWithValue("@id", id);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        //  CITAS
+        // ─────────────────────────────────────────────
+        public static List<Cita> ObtenerCitas(DateTime? fecha = null,
+                                               int consultorioId = -1,
+                                               string busqueda = "")
+        {
+            var lista = new List<Cita>();
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                string sql = @"
+                    SELECT c.Id,
+                           COALESCE(c.Nombre,''),
+                           COALESCE(c.Apellidos,''),
+                           c.TelefonoPaciente, c.EmailPaciente,
+                           c.ConsultorioId, COALESCE(k.Nombre,'Sin consultorio'),
+                           c.FechaHora, c.Estado, c.Notas
+                    FROM Citas c
+                    LEFT JOIN Consultorios k ON c.ConsultorioId = k.Id
+                    WHERE 1=1";
+
+                if (fecha.HasValue)
+                    sql += " AND DATE(c.FechaHora) = @fecha";
+                if (consultorioId > 0)
+                    sql += " AND c.ConsultorioId = @cid";
+                if (!string.IsNullOrWhiteSpace(busqueda))
+                    sql += @" AND (c.Nombre    LIKE @bus
+                               OR  c.Apellidos LIKE @bus
+                               OR  c.TelefonoPaciente LIKE @bus
+                               OR  c.EmailPaciente    LIKE @bus
+                               OR  c.Notas            LIKE @bus)";
+
+                sql += " ORDER BY c.FechaHora ASC";
+
+                using (var cmd = new SqliteCommand(sql, conn))
+                {
+                    if (fecha.HasValue)
+                        cmd.Parameters.AddWithValue("@fecha", fecha.Value.ToString("yyyy-MM-dd"));
+                    if (consultorioId > 0)
+                        cmd.Parameters.AddWithValue("@cid", consultorioId);
+                    if (!string.IsNullOrWhiteSpace(busqueda))
+                        cmd.Parameters.AddWithValue("@bus", $"%{busqueda}%");
+
+                    using (var r = cmd.ExecuteReader())
+                        while (r.Read())
+                            lista.Add(new Cita(
+                                r.GetInt32(0),
+                                r.GetString(1),                          // Nombre
+                                r.GetString(2),                          // Apellidos
+                                r.IsDBNull(3) ? "" : r.GetString(3),    // Telefono
+                                r.IsDBNull(4) ? "" : r.GetString(4),    // Email
+                                r.IsDBNull(5) ? 0  : r.GetInt32(5),     // ConsultorioId
+                                r.GetString(6),                          // ConsultorioNombre
+                                DateTime.Parse(r.GetString(7)),          // FechaHora
+                                r.GetString(8),                          // Estado
+                                r.IsDBNull(9) ? "" : r.GetString(9)     // Notas
+                            ));
+                }
+            }
+            return lista;
+        }
+
+        public static List<Cita> ObtenerCitasProximas(int minutosAntes = 15)
+        {
+            var lista = new List<Cita>();
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                string sql = @"
+                    SELECT c.Id,
+                           COALESCE(c.Nombre,''), COALESCE(c.Apellidos,''),
+                           c.TelefonoPaciente, c.EmailPaciente,
+                           c.ConsultorioId, COALESCE(k.Nombre,'Sin consultorio'),
+                           c.FechaHora, c.Estado, c.Notas
+                    FROM Citas c
+                    LEFT JOIN Consultorios k ON c.ConsultorioId = k.Id
+                    WHERE c.Estado != 'Atendido'";
+
+                using (var cmd = new SqliteCommand(sql, conn))
+                using (var r = cmd.ExecuteReader())
+                {
+                    var ahora = DateTime.Now;
+                    while (r.Read())
+                    {
+                        var fecha = DateTime.Parse(r.GetString(7));
+                        double diff = (fecha - ahora).TotalMinutes;
+                        if (diff >= 0 && diff <= minutosAntes)
+                            lista.Add(new Cita(
+                                r.GetInt32(0),
+                                r.GetString(1), r.GetString(2),
+                                r.IsDBNull(3) ? "" : r.GetString(3),
+                                r.IsDBNull(4) ? "" : r.GetString(4),
+                                r.IsDBNull(5) ? 0  : r.GetInt32(5),
+                                r.GetString(6), fecha, r.GetString(8),
+                                r.IsDBNull(9) ? "" : r.GetString(9)));
+                    }
+                }
+            }
+            return lista;
+        }
+
+        public static void AgregarCita(Cita c)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(@"
+                    INSERT INTO Citas
+                        (Nombre, Apellidos, TelefonoPaciente, EmailPaciente,
+                         ConsultorioId, FechaHora, Estado, Notas)
+                    VALUES (@nom, @ape, @tel, @email, @cid, @fh, @est, @not)", conn))
+                {
+                    cmd.Parameters.AddWithValue("@nom",   c.Nombre           ?? "");
+                    cmd.Parameters.AddWithValue("@ape",   c.Apellidos        ?? "");
+                    cmd.Parameters.AddWithValue("@tel",   c.TelefonoPaciente ?? "");
+                    cmd.Parameters.AddWithValue("@email", c.EmailPaciente    ?? "");
+                    cmd.Parameters.AddWithValue("@cid",   c.ConsultorioId > 0 ? (object)c.ConsultorioId : DBNull.Value);
+                    cmd.Parameters.AddWithValue("@fh",    c.FechaHora.ToString("yyyy-MM-dd HH:mm:ss"));
+                    cmd.Parameters.AddWithValue("@est",   c.Estado);
+                    cmd.Parameters.AddWithValue("@not",   c.Notas ?? "");
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        public static void EditarCita(Cita c)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(@"
+                    UPDATE Citas SET
+                        Nombre=@nom, Apellidos=@ape,
+                        TelefonoPaciente=@tel, EmailPaciente=@email,
+                        ConsultorioId=@cid, FechaHora=@fh, Estado=@est, Notas=@not
+                    WHERE Id=@id", conn))
+                {
+                    cmd.Parameters.AddWithValue("@nom",   c.Nombre           ?? "");
+                    cmd.Parameters.AddWithValue("@ape",   c.Apellidos        ?? "");
+                    cmd.Parameters.AddWithValue("@tel",   c.TelefonoPaciente ?? "");
+                    cmd.Parameters.AddWithValue("@email", c.EmailPaciente    ?? "");
+                    cmd.Parameters.AddWithValue("@cid",   c.ConsultorioId > 0 ? (object)c.ConsultorioId : DBNull.Value);
+                    cmd.Parameters.AddWithValue("@fh",    c.FechaHora.ToString("yyyy-MM-dd HH:mm:ss"));
+                    cmd.Parameters.AddWithValue("@est",   c.Estado);
+                    cmd.Parameters.AddWithValue("@not",   c.Notas ?? "");
+                    cmd.Parameters.AddWithValue("@id",    c.Id);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        public static void EliminarCita(int id)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand("DELETE FROM Citas WHERE Id=@id", conn))
+                {
+                    cmd.Parameters.AddWithValue("@id", id);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        public static void ActualizarEstadoCita(int id, string nuevoEstado)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(
+                    "UPDATE Citas SET Estado=@e WHERE Id=@id", conn))
+                {
+                    cmd.Parameters.AddWithValue("@e",  nuevoEstado);
+                    cmd.Parameters.AddWithValue("@id", id);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        //  CONFIGURACION
+        // ─────────────────────────────────────────────
+        public static string ObtenerConfig(string clave, string valorDefault = "")
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(
+                    "SELECT Valor FROM Configuracion WHERE Clave=@k", conn))
+                {
+                    cmd.Parameters.AddWithValue("@k", clave);
+                    var result = cmd.ExecuteScalar();
+                    return result == null || result == DBNull.Value
+                        ? valorDefault
+                        : result.ToString();
+                }
+            }
+        }
+
+        public static void GuardarConfig(string clave, string valor)
+        {
+            using (var conn = new SqliteConnection(ConnectionString))
+            {
+                conn.Open();
+                using (var cmd = new SqliteCommand(@"
+                    INSERT INTO Configuracion (Clave, Valor) VALUES (@k, @v)
+                    ON CONFLICT(Clave) DO UPDATE SET Valor=@v", conn))
+                {
+                    cmd.Parameters.AddWithValue("@k", clave);
+                    cmd.Parameters.AddWithValue("@v", valor ?? "");
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        public static ConfiguracionNotificaciones ObtenerConfiguracionNotificaciones()
+        {
+            return new ConfiguracionNotificaciones
+            {
+                SmtpHost              = ObtenerConfig("smtp_host"),
+                SmtpPort              = int.TryParse(ObtenerConfig("smtp_port", "587"), out int p) ? p : 587,
+                SmtpUser              = ObtenerConfig("smtp_user"),
+                SmtpPassword          = ObtenerConfig("smtp_password"),
+                SmtpSsl               = ObtenerConfig("smtp_ssl", "true") == "true",
+                EmailRemitente        = ObtenerConfig("email_remitente"),
+                NombreClinica         = ObtenerConfig("nombre_clinica", "Agenda 360"),
+                TwilioAccountSid      = ObtenerConfig("twilio_account_sid"),
+                TwilioAuthToken       = ObtenerConfig("twilio_auth_token"),
+                TwilioWhatsAppFrom    = ObtenerConfig("twilio_whatsapp_from", "whatsapp:+14155238886")
+            };
+        }
+
+        public static void GuardarConfiguracionNotificaciones(ConfiguracionNotificaciones cfg)
+        {
+            GuardarConfig("smtp_host",           cfg.SmtpHost);
+            GuardarConfig("smtp_port",           cfg.SmtpPort.ToString());
+            GuardarConfig("smtp_user",           cfg.SmtpUser);
+            GuardarConfig("smtp_password",       cfg.SmtpPassword);
+            GuardarConfig("smtp_ssl",            cfg.SmtpSsl ? "true" : "false");
+            GuardarConfig("email_remitente",     cfg.EmailRemitente);
+            GuardarConfig("nombre_clinica",      cfg.NombreClinica);
+            GuardarConfig("twilio_account_sid",  cfg.TwilioAccountSid);
+            GuardarConfig("twilio_auth_token",   cfg.TwilioAuthToken);
+            GuardarConfig("twilio_whatsapp_from",cfg.TwilioWhatsAppFrom);
+        }
+
+        // ─────────────────────────────────────────────
+        //  HELPERS
+        // ─────────────────────────────────────────────
+        private static void Exec(SqliteConnection conn, string sql)
+        {
+            using (var cmd = new SqliteCommand(sql, conn))
+                cmd.ExecuteNonQuery();
+        }
+
+        private static object Scalar(SqliteConnection conn, string sql)
+        {
+            using (var cmd = new SqliteCommand(sql, conn))
+                return cmd.ExecuteScalar();
+        }
+    }
+}

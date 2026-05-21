@@ -1,0 +1,352 @@
+#pragma warning disable IDE1006, IDE0044, IDE0017, CS0169
+namespace Agenda360.Forms
+{
+    partial class Form1
+    {
+        private System.ComponentModel.IContainer components = null;
+
+        // Top bar
+        private System.Windows.Forms.Panel      panelTop;
+        private System.Windows.Forms.Label      lblTitulo;
+        private System.Windows.Forms.Button     btnConsultorios;
+        private System.Windows.Forms.Button     btnConfiguracion;
+
+        // Left: calendar
+        private System.Windows.Forms.Panel          panelLeft;
+        private System.Windows.Forms.MonthCalendar  calendario;
+        private System.Windows.Forms.Button         btnVerTodas;
+        private System.Windows.Forms.Button         btnHoy;
+        private System.Windows.Forms.Button         btnFiltrarFecha;
+        private System.Windows.Forms.Label          lblBuscarLbl;
+        private System.Windows.Forms.TextBox        txtBuscar;
+
+        // Side: action buttons
+        private System.Windows.Forms.Panel      panelSide;
+        private System.Windows.Forms.Label      lblAcciones;
+        private System.Windows.Forms.Button     btnAgregar;
+        private System.Windows.Forms.Button     btnEditar;
+        private System.Windows.Forms.Button     btnEliminar;
+        private System.Windows.Forms.Label      lblSep1;
+        private System.Windows.Forms.Label      lblEstadoLbl;
+        private System.Windows.Forms.Button     btnEnEspera;
+        private System.Windows.Forms.Button     btnAtendido;
+        private System.Windows.Forms.Button     btnPendiente;
+        private System.Windows.Forms.Label      lblSep2;
+        private System.Windows.Forms.Label      lblNotifLbl;
+        private System.Windows.Forms.Button     btnEnviarEmail;
+        private System.Windows.Forms.Button     btnEnviarWhatsApp;
+
+        // Center: tabs + grid
+        private System.Windows.Forms.Panel          panelMain;
+        private System.Windows.Forms.TabControl     tabControl;
+        private System.Windows.Forms.TabPage        tabTodas;
+        private System.Windows.Forms.DataGridView   dgvCitas;
+
+        // Status bar
+        private System.Windows.Forms.Panel      panelStatus;
+        private System.Windows.Forms.Label      lblStatus;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && (components != null)) components.Dispose();
+            base.Dispose(disposing);
+        }
+
+        private void InitializeComponent()
+        {
+            this.components = new System.ComponentModel.Container();
+
+            var cPrimario   = System.Drawing.Color.FromArgb(76, 110, 155);
+            var cSecund     = System.Drawing.Color.FromArgb(110, 155, 130);
+            var cPeligro    = System.Drawing.Color.FromArgb(192, 90, 80);
+            var cAdvertencia= System.Drawing.Color.FromArgb(200, 160, 100);
+            var cVioleta    = System.Drawing.Color.FromArgb(120, 90, 160);
+            var cFondo      = System.Drawing.Color.FromArgb(245, 242, 238);
+            var cPanel      = System.Drawing.Color.FromArgb(235, 230, 224);
+            var cTexto      = System.Drawing.Color.FromArgb(60, 55, 50);
+            var cBlanco     = System.Drawing.Color.White;
+            var cDark       = System.Drawing.Color.FromArgb(45, 42, 38);
+
+            var fNormal = new System.Drawing.Font("Segoe UI", 9f);
+            var fTitulo = new System.Drawing.Font("Segoe UI", 14f, System.Drawing.FontStyle.Bold);
+            var fSub    = new System.Drawing.Font("Segoe UI", 9f,  System.Drawing.FontStyle.Bold);
+            var fBoton  = new System.Drawing.Font("Segoe UI", 8.5f,System.Drawing.FontStyle.Bold);
+            var fLabel  = new System.Drawing.Font("Segoe UI", 8f,  System.Drawing.FontStyle.Bold);
+
+            // ═══ FORM ═══
+            this.Text         = "Agenda 360 — Sistema Integral de Gestión Multiclínica";
+            this.Size         = new System.Drawing.Size(1180, 720);
+            this.MinimumSize  = new System.Drawing.Size(1000, 600);
+            this.BackColor    = cFondo;
+            this.Font         = fNormal;
+            this.StartPosition= System.Windows.Forms.FormStartPosition.CenterScreen;
+
+            // ═══ PANEL TOP ═══
+            panelTop           = new System.Windows.Forms.Panel();
+            panelTop.Dock      = System.Windows.Forms.DockStyle.Top;
+            panelTop.Height    = 58;
+            panelTop.BackColor = cPrimario;
+
+            lblTitulo          = new System.Windows.Forms.Label();
+            lblTitulo.Text     = "📅  Agenda 360 — Gestión Multiclínica";
+            lblTitulo.Font     = fTitulo;
+            lblTitulo.ForeColor= cBlanco;
+            lblTitulo.AutoSize = true;
+            lblTitulo.Location = new System.Drawing.Point(14, 16);
+
+            btnConsultorios = TopBtn("🏥 Consultorios", cDark, cBlanco, fBoton);
+            btnConsultorios.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+            btnConsultorios.Click += btnConsultorios_Click;
+
+            btnConfiguracion = TopBtn("⚙️ Configuración", cDark, cBlanco, fBoton);
+            btnConfiguracion.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+            btnConfiguracion.Click += btnConfiguracion_Click;
+
+            panelTop.Controls.Add(lblTitulo);
+            panelTop.Controls.Add(btnConsultorios);
+            panelTop.Controls.Add(btnConfiguracion);
+
+            panelTop.Resize += (s, e) =>
+            {
+                btnConfiguracion.Location = new System.Drawing.Point(panelTop.Width - 154, 12);
+                btnConsultorios.Location  = new System.Drawing.Point(panelTop.Width - 298, 12);
+            };
+
+            // ═══ PANEL STATUS (bottom) ═══
+            panelStatus           = new System.Windows.Forms.Panel();
+            panelStatus.Dock      = System.Windows.Forms.DockStyle.Bottom;
+            panelStatus.Height    = 30;
+            panelStatus.BackColor = cPanel;
+
+            lblStatus          = new System.Windows.Forms.Label();
+            lblStatus.Text     = "Cargando…";
+            lblStatus.Font     = fNormal;
+            lblStatus.ForeColor= cTexto;
+            lblStatus.AutoSize = true;
+            lblStatus.Location = new System.Drawing.Point(12, 7);
+            panelStatus.Controls.Add(lblStatus);
+
+            // ═══ PANEL LEFT (calendario + buscar) ═══
+            panelLeft           = new System.Windows.Forms.Panel();
+            panelLeft.Dock      = System.Windows.Forms.DockStyle.Left;
+            panelLeft.Width     = 270;
+            panelLeft.BackColor = cPanel;
+            panelLeft.Padding   = new System.Windows.Forms.Padding(10, 10, 10, 10);
+
+            calendario           = new System.Windows.Forms.MonthCalendar();
+            calendario.Location  = new System.Drawing.Point(10, 10);
+            calendario.MaxSelectionCount = 1;
+            calendario.ShowTodayCircle   = true;
+            calendario.DateChanged      += calendario_DateChanged;
+
+            btnVerTodas = new System.Windows.Forms.Button
+            {
+                Text = "📋 Ver todas",
+                Location = new System.Drawing.Point(10, 195),
+                Size = new System.Drawing.Size(245, 32),
+                BackColor = cPrimario,
+                ForeColor = cBlanco,
+                Font = fBoton,
+                FlatStyle = System.Windows.Forms.FlatStyle.Flat,
+                Cursor = System.Windows.Forms.Cursors.Hand
+            };
+            btnVerTodas.FlatAppearance.BorderSize = 0;
+            btnVerTodas.Click += btnVerTodas_Click;
+
+            btnHoy = new System.Windows.Forms.Button
+            {
+                Text = "📅 Hoy",
+                Location = new System.Drawing.Point(10, 233),
+                Size = new System.Drawing.Size(118, 32),
+                BackColor = cSecund,
+                ForeColor = cBlanco,
+                Font = fBoton,
+                FlatStyle = System.Windows.Forms.FlatStyle.Flat,
+                Cursor = System.Windows.Forms.Cursors.Hand
+            };
+            btnHoy.FlatAppearance.BorderSize = 0;
+            btnHoy.Click += btnHoy_Click;
+
+            btnFiltrarFecha = new System.Windows.Forms.Button
+            {
+                Text = "🔎 Filtrar fecha",
+                Location = new System.Drawing.Point(138, 233),
+                Size = new System.Drawing.Size(118, 32),
+                BackColor = cAdvertencia,
+                ForeColor = cBlanco,
+                Font = fBoton,
+                FlatStyle = System.Windows.Forms.FlatStyle.Flat,
+                Cursor = System.Windows.Forms.Cursors.Hand
+            };
+            btnFiltrarFecha.FlatAppearance.BorderSize = 0;
+            btnFiltrarFecha.Click += btnFiltrarFecha_Click;
+
+            lblBuscarLbl = new System.Windows.Forms.Label
+            { Text = "🔍 Buscar paciente en todas las citas:", Font = fSub, ForeColor = cTexto,
+              Location = new System.Drawing.Point(10, 282), AutoSize = true };
+
+            txtBuscar = new System.Windows.Forms.TextBox
+            { Location = new System.Drawing.Point(10, 304), Width = 245,
+              Font = fNormal, BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle,
+              BackColor = cBlanco };
+            txtBuscar.TextChanged += txtBuscar_TextChanged;
+
+            panelLeft.Controls.Add(calendario);
+            panelLeft.Controls.Add(btnVerTodas);
+            panelLeft.Controls.Add(btnHoy);
+            panelLeft.Controls.Add(btnFiltrarFecha);
+            panelLeft.Controls.Add(lblBuscarLbl);
+            panelLeft.Controls.Add(txtBuscar);
+
+            // ═══ PANEL SIDE (botones) ═══
+            panelSide           = new System.Windows.Forms.Panel();
+            panelSide.Dock      = System.Windows.Forms.DockStyle.Right;
+            panelSide.Width     = 170;
+            panelSide.BackColor = cPanel;
+
+            int sx = 11, sy = 14;
+
+            lblAcciones = SideLabel("CITAS", fLabel, cTexto, sx, sy); sy += 22;
+            btnAgregar   = SideBtn("➕ Agregar",    cPrimario,    cBlanco, fBoton, sx, sy); sy += 44;
+            btnEditar    = SideBtn("✏️ Editar",      cSecund,      cBlanco, fBoton, sx, sy); sy += 44;
+            btnEliminar  = SideBtn("🗑 Eliminar",   cPeligro,     cBlanco, fBoton, sx, sy); sy += 52;
+
+            lblSep1 = SideLabel("ESTADO", fLabel, cTexto, sx, sy); sy += 22;
+            btnEnEspera = SideBtn("🟡 En Espera",  cAdvertencia, cBlanco, fBoton, sx, sy); sy += 44;
+            btnAtendido = SideBtn("✅ Atendido",    cSecund,      cBlanco, fBoton, sx, sy); sy += 44;
+            btnPendiente= SideBtn("🔄 Pendiente",   cVioleta,     cBlanco, fBoton, sx, sy); sy += 52;
+
+            lblSep2 = SideLabel("NOTIFICACIONES", fLabel, cTexto, sx, sy); sy += 22;
+            btnEnviarEmail    = SideBtn("📧 Enviar Email",    cPrimario, cBlanco, fBoton, sx, sy); sy += 44;
+            btnEnviarWhatsApp = SideBtn("📱 WhatsApp",        cSecund,   cBlanco, fBoton, sx, sy);
+
+            btnAgregar.Click        += btnAgregar_Click;
+            btnEditar.Click         += btnEditar_Click;
+            btnEliminar.Click       += btnEliminar_Click;
+            btnEnEspera.Click       += btnEnEspera_Click;
+            btnAtendido.Click       += btnAtendido_Click;
+            btnPendiente.Click      += btnPendiente_Click;
+            btnEnviarEmail.Click    += btnEnviarEmail_Click;
+            btnEnviarWhatsApp.Click += btnEnviarWhatsApp_Click;
+
+            panelSide.Controls.Add(lblAcciones);
+            panelSide.Controls.Add(btnAgregar);
+            panelSide.Controls.Add(btnEditar);
+            panelSide.Controls.Add(btnEliminar);
+            panelSide.Controls.Add(lblSep1);
+            panelSide.Controls.Add(btnEnEspera);
+            panelSide.Controls.Add(btnAtendido);
+            panelSide.Controls.Add(btnPendiente);
+            panelSide.Controls.Add(lblSep2);
+            panelSide.Controls.Add(btnEnviarEmail);
+            panelSide.Controls.Add(btnEnviarWhatsApp);
+
+            // ═══ PANEL MAIN (tabs + grid) ═══
+            panelMain           = new System.Windows.Forms.Panel();
+            panelMain.Dock      = System.Windows.Forms.DockStyle.Fill;
+            panelMain.BackColor = cFondo;
+            panelMain.Padding   = new System.Windows.Forms.Padding(8, 6, 6, 6);
+
+            tabControl = new System.Windows.Forms.TabControl();
+            tabControl.Dock      = System.Windows.Forms.DockStyle.Top;
+            tabControl.Height    = 34;
+            tabControl.Font      = fSub;
+            tabControl.SelectedIndexChanged += tabControl_SelectedIndexChanged;
+
+            tabTodas      = new System.Windows.Forms.TabPage("📋 Todas");
+            tabTodas.Tag  = null;
+            tabTodas.BackColor = cFondo;
+            tabControl.TabPages.Add(tabTodas);
+
+            // DataGridView
+            dgvCitas = new System.Windows.Forms.DataGridView();
+            dgvCitas.Dock             = System.Windows.Forms.DockStyle.Fill;
+            dgvCitas.BackgroundColor  = cBlanco;
+            dgvCitas.BorderStyle      = System.Windows.Forms.BorderStyle.None;
+            dgvCitas.GridColor        = System.Drawing.Color.FromArgb(220, 215, 210);
+            dgvCitas.AllowUserToAddRows    = false;
+            dgvCitas.AllowUserToDeleteRows = false;
+            dgvCitas.ReadOnly              = true;
+            dgvCitas.SelectionMode         = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
+            dgvCitas.MultiSelect           = false;
+            dgvCitas.RowHeadersVisible     = false;
+            dgvCitas.AutoSizeColumnsMode   = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
+            dgvCitas.Font                  = fNormal;
+            dgvCitas.ColumnHeadersDefaultCellStyle.BackColor = cPrimario;
+            dgvCitas.ColumnHeadersDefaultCellStyle.ForeColor = cBlanco;
+            dgvCitas.ColumnHeadersDefaultCellStyle.Font      = fSub;
+            dgvCitas.ColumnHeadersBorderStyle   = System.Windows.Forms.DataGridViewHeaderBorderStyle.None;
+            dgvCitas.EnableHeadersVisualStyles  = false;
+            dgvCitas.DefaultCellStyle.BackColor = cBlanco;
+            dgvCitas.DefaultCellStyle.SelectionBackColor = System.Drawing.Color.FromArgb(200, 215, 235);
+            dgvCitas.DefaultCellStyle.SelectionForeColor = cTexto;
+            dgvCitas.AlternatingRowsDefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(250, 247, 244);
+            dgvCitas.RowTemplate.Height   = 30;
+            dgvCitas.CellBorderStyle      = System.Windows.Forms.DataGridViewCellBorderStyle.SingleHorizontal;
+
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colPaciente",     HeaderText = "Paciente",     FillWeight = 22 });
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colConsultorio",  HeaderText = "Consultorio",  FillWeight = 18 });
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colFecha",        HeaderText = "Fecha",        FillWeight = 12 });
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colHora",         HeaderText = "Hora",         FillWeight = 9 });
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colEstado",       HeaderText = "Estado",       FillWeight = 11 });
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colTelefono",     HeaderText = "Teléfono",     FillWeight = 14 });
+            dgvCitas.Columns.Add(new System.Windows.Forms.DataGridViewTextBoxColumn
+                { Name = "colEmail",        HeaderText = "Correo",       FillWeight = 14 });
+
+            panelMain.Controls.Add(dgvCitas);
+            panelMain.Controls.Add(tabControl);
+
+            // ═══ AGREGAR AL FORM ═══
+            this.Controls.Add(panelMain);
+            this.Controls.Add(panelSide);
+            this.Controls.Add(panelLeft);
+            this.Controls.Add(panelStatus);
+            this.Controls.Add(panelTop);
+        }
+
+        // ── Helpers ──
+        private System.Windows.Forms.Button TopBtn(string t,
+            System.Drawing.Color bg, System.Drawing.Color fg, System.Drawing.Font f)
+        {
+            var b = new System.Windows.Forms.Button
+            {
+                Text = t, Size = new System.Drawing.Size(136, 34),
+                BackColor = bg, ForeColor = fg, Font = f,
+                FlatStyle = System.Windows.Forms.FlatStyle.Flat,
+                Cursor    = System.Windows.Forms.Cursors.Hand
+            };
+            b.FlatAppearance.BorderSize = 0;
+            return b;
+        }
+
+        private System.Windows.Forms.Button SideBtn(string t,
+            System.Drawing.Color bg, System.Drawing.Color fg,
+            System.Drawing.Font f, int x, int y)
+        {
+            var b = new System.Windows.Forms.Button
+            {
+                Text = t, Location = new System.Drawing.Point(x, y),
+                Size = new System.Drawing.Size(148, 36),
+                BackColor = bg, ForeColor = fg, Font = f,
+                FlatStyle = System.Windows.Forms.FlatStyle.Flat,
+                Cursor    = System.Windows.Forms.Cursors.Hand,
+                TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
+                Padding   = new System.Windows.Forms.Padding(6, 0, 0, 0)
+            };
+            b.FlatAppearance.BorderSize = 0;
+            return b;
+        }
+
+        private System.Windows.Forms.Label SideLabel(string t,
+            System.Drawing.Font f, System.Drawing.Color c, int x, int y)
+            => new System.Windows.Forms.Label
+               { Text = t, Font = f, ForeColor = c,
+                 Location = new System.Drawing.Point(x, y), AutoSize = true };
+    }
+}

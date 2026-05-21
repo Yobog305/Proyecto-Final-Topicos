@@ -1,0 +1,390 @@
+#pragma warning disable IDE1006, IDE0044, IDE0017, CS0169
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using Agenda360.Data;
+using Agenda360.Models;
+using Agenda360.Services;
+
+namespace Agenda360.Forms
+{
+    public partial class Form1 : Form
+    {
+        private List<Cita>         _citas          = new List<Cita>();
+        private List<Consultorio>  _consultorios   = new List<Consultorio>();
+        private System.Windows.Forms.Timer _timerAlertas;
+        private bool _filtrarPorFecha = false;
+
+        // Tracks which cita IDs have already been alerted this session
+        private readonly System.Collections.Generic.HashSet<int> _citasAlertadas
+            = new System.Collections.Generic.HashSet<int>();
+
+        public Form1()
+        {
+            InitializeComponent();
+            DatabaseHelper.InicializarBaseDeDatos();
+            ActualizarConsultorios();
+            CargarCitas();
+            IniciarTimer();
+        }
+
+        // ─────────────────────────────────────────────
+        //  TIMER ALERTAS
+        // ─────────────────────────────────────────────
+        private void IniciarTimer()
+        {
+            _timerAlertas          = new System.Windows.Forms.Timer();
+            _timerAlertas.Interval = 60_000; // cada minuto
+            _timerAlertas.Tick    += (s, e) => VerificarAlertas();
+            _timerAlertas.Start();
+            VerificarAlertas(); // revisión inmediata al iniciar
+        }
+
+        private void VerificarAlertas()
+        {
+            var proximas = DatabaseHelper.ObtenerCitasProximas(15);
+            var cfg      = DatabaseHelper.ObtenerConfiguracionNotificaciones();
+
+            foreach (var cita in proximas)
+            {
+                if (_citasAlertadas.Contains(cita.Id)) continue;
+                _citasAlertadas.Add(cita.Id);
+
+                int min = (int)(cita.FechaHora - DateTime.Now).TotalMinutes;
+                string msg = $"⏰ Recordatorio próximo\n\n" +
+                             $"Paciente: {cita.NombrePaciente}\n" +
+                             $"Consultorio: {cita.ConsultorioNombre}\n" +
+                             $"Hora: {cita.FechaHora:HH:mm}\n" +
+                             $"Faltan {min} minuto{(min == 1 ? "" : "s")}";
+
+                MessageBox.Show(msg, "Agenda 360 — Alerta",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                // Auto-enviar notificaciones si hay datos configurados
+                EnviarNotificacionesAuto(cita, cfg);
+            }
+        }
+
+        private void EnviarNotificacionesAuto(Cita cita, ConfiguracionNotificaciones cfg)
+        {
+            // No enviar notificaciones a citas ya atendidas
+            if (cita.Estado == "Atendido") return;
+
+            // Correo automático
+            if (!string.IsNullOrWhiteSpace(cita.EmailPaciente) &&
+                !string.IsNullOrWhiteSpace(cfg.SmtpHost))
+            {
+                try { NotificacionService.EnviarEmail(cita, cfg); }
+                catch { /* silencioso en auto-envío */ }
+            }
+
+            // WhatsApp automático
+            if (!string.IsNullOrWhiteSpace(cita.TelefonoPaciente) &&
+                !string.IsNullOrWhiteSpace(cfg.TwilioAccountSid))
+            {
+                try { NotificacionService.EnviarWhatsApp(cita, cfg); }
+                catch { /* silencioso en auto-envío */ }
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        //  CARGA DE DATOS
+        // ─────────────────────────────────────────────
+        private void ActualizarConsultorios()
+        {
+            _consultorios = DatabaseHelper.ObtenerConsultorios();
+            RebuildTabs();
+        }
+
+        private void RebuildTabs()
+        {
+            // Mantener tab "Todos" (índice 0)
+            while (tabControl.TabPages.Count > 1)
+                tabControl.TabPages.RemoveAt(1);
+
+            foreach (var c in _consultorios)
+            {
+                var tp = new TabPage(c.Nombre) { Tag = c.Id, BackColor = Color.FromArgb(245, 242, 238) };
+                tabControl.TabPages.Add(tp);
+            }
+        }
+
+        private void CargarCitas()
+        {
+            string busq = txtBuscar.Text.Trim();
+
+            int consId = -1;
+            if (tabControl.SelectedTab?.Tag is int tid)
+                consId = tid;
+
+            DateTime? fechaFiltro = _filtrarPorFecha
+                ? calendario.SelectionStart.Date
+                : (DateTime?)null;
+
+            _citas = DatabaseHelper.ObtenerCitas(fechaFiltro, consId, busq);
+            ActualizarTextoBusqueda();
+            RellenarGrid(_citas);
+            ActualizarStatusBar();
+        }
+
+        private void RellenarGrid(List<Cita> citas)
+        {
+            dgvCitas.Rows.Clear();
+
+            foreach (var c in citas)
+            {
+                int idx = dgvCitas.Rows.Add(
+                    c.NombrePaciente,
+                    c.ConsultorioNombre,
+                    c.FechaHora.ToString("dd/MM/yyyy"),
+                    c.FechaHora.ToString("HH:mm"),
+                    c.Estado,
+                    c.TelefonoPaciente,
+                    c.EmailPaciente
+                );
+                dgvCitas.Rows[idx].Tag = c.Id;
+
+                // Color por consultorio
+                var cons = _consultorios.Find(k => k.Id == c.ConsultorioId);
+                if (cons != null)
+                {
+                    var baseColor = cons.GetColor();
+                    dgvCitas.Rows[idx].DefaultCellStyle.BackColor =
+                        Color.FromArgb(30, baseColor.R, baseColor.G, baseColor.B);
+                }
+
+                // Color por estado
+                switch (c.Estado)
+                {
+                    case "Atendido":
+                        dgvCitas.Rows[idx].DefaultCellStyle.ForeColor = Color.FromArgb(130, 130, 130);
+                        dgvCitas.Rows[idx].DefaultCellStyle.Font =
+                            new Font(dgvCitas.Font, FontStyle.Strikeout);
+                        break;
+                    case "En Espera":
+                        dgvCitas.Rows[idx].DefaultCellStyle.ForeColor = Color.FromArgb(120, 80, 0);
+                        break;
+                }
+            }
+        }
+
+        private void ActualizarTextoBusqueda()
+        {
+            if (lblBuscarLbl == null) return;
+
+            lblBuscarLbl.Text = _filtrarPorFecha
+                ? $"🔍 Buscar paciente en {calendario.SelectionStart:dd/MM/yyyy}:"
+                : "🔍 Buscar paciente en todas las citas:";
+        }
+
+        private void ActualizarStatusBar()
+        {
+            int total     = _citas.Count;
+            int pendientes= _citas.Count(c => c.Estado == "Pendiente");
+            int enEspera  = _citas.Count(c => c.Estado == "En Espera");
+            int atendidos = _citas.Count(c => c.Estado == "Atendido");
+
+            string modo = _filtrarPorFecha
+                ? $"Filtro fecha: {calendario.SelectionStart:dd/MM/yyyy}"
+                : "Mostrando todas las citas";
+
+            lblStatus.Text = $"📋 Total: {total}   |   ⏳ Pendientes: {pendientes}   " +
+                             $"|   🟡 En espera: {enEspera}   |   ✅ Atendidos: {atendidos}   |   {modo}";
+        }
+
+        // ─────────────────────────────────────────────
+        //  EVENTOS UI
+        // ─────────────────────────────────────────────
+        private void calendario_DateChanged(object sender, DateRangeEventArgs e)
+        {
+            _filtrarPorFecha = true;
+            CargarCitas();
+        }
+
+        private void btnVerTodas_Click(object sender, EventArgs e)
+        {
+            _filtrarPorFecha = false;
+            CargarCitas();
+        }
+
+        private void btnHoy_Click(object sender, EventArgs e)
+        {
+            _filtrarPorFecha = true;
+            calendario.SetDate(DateTime.Today);
+            CargarCitas();
+        }
+
+        private void btnFiltrarFecha_Click(object sender, EventArgs e)
+        {
+            _filtrarPorFecha = true;
+            CargarCitas();
+        }
+
+        private void txtBuscar_TextChanged(object sender, EventArgs e)
+            => CargarCitas();
+
+        private void tabControl_SelectedIndexChanged(object sender, EventArgs e)
+            => CargarCitas();
+
+        // ─────────────────────────────────────────────
+        //  BOTONES CRUD
+        // ─────────────────────────────────────────────
+        private void btnAgregar_Click(object sender, EventArgs e)
+        {
+            DateTime fechaInicial = _filtrarPorFecha
+                ? calendario.SelectionStart.Date
+                : DateTime.Today;
+
+            using (var f = new FormCita(fechaInicial))
+                if (f.ShowDialog() == DialogResult.OK) CargarCitas();
+        }
+
+        private void btnEditar_Click(object sender, EventArgs e)
+        {
+            var cita = CitaSeleccionada();
+            if (cita == null) return;
+
+            using (var f = new FormCita(cita))
+                if (f.ShowDialog() == DialogResult.OK) CargarCitas();
+        }
+
+        private void btnEliminar_Click(object sender, EventArgs e)
+        {
+            var cita = CitaSeleccionada();
+            if (cita == null) return;
+
+            var res = MessageBox.Show(
+                $"¿Eliminar la cita de \"{cita.NombrePaciente}\"?",
+                "Confirmar eliminación", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+            if (res == DialogResult.Yes)
+            {
+                DatabaseHelper.EliminarCita(cita.Id);
+                CargarCitas();
+            }
+        }
+
+        private void btnEnEspera_Click(object sender, EventArgs e)
+            => CambiarEstado("En Espera");
+
+        private void btnAtendido_Click(object sender, EventArgs e)
+            => CambiarEstado("Atendido");
+
+        private void btnPendiente_Click(object sender, EventArgs e)
+            => CambiarEstado("Pendiente");
+
+        private void CambiarEstado(string estado)
+        {
+            var cita = CitaSeleccionada();
+            if (cita == null) return;
+            DatabaseHelper.ActualizarEstadoCita(cita.Id, estado);
+            CargarCitas();
+        }
+
+        // ─────────────────────────────────────────────
+        //  BOTONES NOTIFICACIONES MANUALES
+        // ─────────────────────────────────────────────
+        private void btnEnviarEmail_Click(object sender, EventArgs e)
+        {
+            var cita = CitaSeleccionada();
+            if (cita == null) return;
+
+            // Bloquear notificaciones a citas ya atendidas
+            if (cita.Estado == "Atendido")
+            {
+                MessageBox.Show(
+                    "⚠️ Esta cita ya fue marcada como Atendido.\n\n" +
+                    "No es posible enviar notificaciones a pacientes con citas atendidas.\n" +
+                    "Si desea volver a enviar notificaciones, edite la cita y cambie su estado.",
+                    "Notificación bloqueada — Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            try
+            {
+                var cfg = DatabaseHelper.ObtenerConfiguracionNotificaciones();
+                NotificacionService.EnviarEmail(cita, cfg);
+                MessageBox.Show($"✅ Correo enviado a {cita.EmailPaciente}", "Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"❌ Error: {ex.Message}", "Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void btnEnviarWhatsApp_Click(object sender, EventArgs e)
+        {
+            var cita = CitaSeleccionada();
+            if (cita == null) return;
+
+            // Bloquear notificaciones a citas ya atendidas
+            if (cita.Estado == "Atendido")
+            {
+                MessageBox.Show(
+                    "⚠️ Esta cita ya fue marcada como Atendido.\n\n" +
+                    "No es posible enviar notificaciones a pacientes con citas atendidas.\n" +
+                    "Si desea volver a enviar notificaciones, edite la cita y cambie su estado.",
+                    "Notificación bloqueada — Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            try
+            {
+                var cfg = DatabaseHelper.ObtenerConfiguracionNotificaciones();
+                NotificacionService.EnviarWhatsApp(cita, cfg);
+                MessageBox.Show($"✅ WhatsApp enviado a {cita.TelefonoPaciente}", "Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"❌ Error: {ex.Message}", "Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        //  MENÚ / CONFIGURACIÓN
+        // ─────────────────────────────────────────────
+        private void btnConsultorios_Click(object sender, EventArgs e)
+        {
+            using (var f = new FormConsultorios())
+                f.ShowDialog();
+            ActualizarConsultorios();
+            CargarCitas();
+        }
+
+        private void btnConfiguracion_Click(object sender, EventArgs e)
+        {
+            using (var f = new FormConfiguracion())
+                f.ShowDialog();
+        }
+
+        // ─────────────────────────────────────────────
+        //  HELPER
+        // ─────────────────────────────────────────────
+        private Cita CitaSeleccionada()
+        {
+            if (dgvCitas.SelectedRows.Count == 0)
+            {
+                MessageBox.Show("Selecciona una cita de la tabla.", "Agenda 360",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return null;
+            }
+            int id = (int)dgvCitas.SelectedRows[0].Tag;
+            return _citas.Find(c => c.Id == id);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _timerAlertas?.Stop();
+            _timerAlertas?.Dispose();
+            base.OnFormClosed(e);
+        }
+    }
+}
